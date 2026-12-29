@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "cyberzensec.truenas",
+  "name": "TrueNAS",
+  "version": "1.0.0",
+  "author": "CyberZenSec",
+  "license": "MIT",
+  "description": "TrueNAS status in the Omarchy bar: system health, pools, alerts, apps, services and disks, read over the API with a pinned certificate",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "TrueNAS",
+    "description": "Shows TrueNAS health in the bar with a popup for pools, alerts, system load, apps, services and disks",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
