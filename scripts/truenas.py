@@ -122,14 +122,30 @@ def cleanup_legacy_temp(path):
         os.close(dir_fd)
 
 
+def open_private_dir(directory):
+    """Open a directory only if it is owned by us and not group/world writable."""
+    try:
+        dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(dir_fd)
+    except OSError:
+        os.close(dir_fd)
+        return None
+    if st.st_uid != os.geteuid() or (st.st_mode & 0o022):
+        os.close(dir_fd)
+        return None
+    return dir_fd
+
+
 def load_config():
     path = config_path()
     cleanup_legacy_temp(path)
     directory = os.path.dirname(os.path.abspath(path)) or "."
     name = os.path.basename(path)
-    try:
-        dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
-    except OSError:
+    dir_fd = open_private_dir(directory)
+    if dir_fd is None:
         return None, path
     fd = -1
     try:
@@ -141,13 +157,19 @@ def load_config():
             st = os.fstat(fd)
         except OSError:
             return None, path
-        if not stat.S_ISREG(st.st_mode):
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid():
             return None, path
         if st.st_mode & 0o077:
             try:
                 os.fchmod(fd, 0o600)
             except OSError:
-                pass
+                return None, path
+            try:
+                st = os.fstat(fd)
+            except OSError:
+                return None, path
+            if st.st_mode & 0o077:
+                return None, path
         with os.fdopen(fd, "r", encoding="utf-8") as fh:
             fd = -1
             cfg = json.load(fh)
@@ -538,19 +560,33 @@ def load_credentials(key_file):
 def write_config_atomic(path, cfg):
     directory = os.path.dirname(os.path.abspath(path)) or "."
     os.makedirs(directory, mode=0o700, exist_ok=True)
+    dir_fd = open_private_dir(directory)
+    if dir_fd is None:
+        raise PermissionError(
+            "config directory must be owned by the current user and not group/world writable"
+        )
+    os.close(dir_fd)
     cleanup_legacy_temp(path)
     fd, tmp = tempfile.mkstemp(prefix=".truenas-config.", suffix=".tmp", dir=directory)
     try:
         os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(cfg, fh, indent=2)
-            fh.write("\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.chmod(tmp, 0o600)
+        data = (json.dumps(cfg, indent=2) + "\n").encode("utf-8")
+        view = memoryview(data)
+        while view:
+            written = os.write(fd, view)
+            if written <= 0:
+                raise OSError("short write")
+            view = view[written:]
+        os.fsync(fd)
+        # Rename while the checked descriptor is still open; never chmod or
+        # otherwise touch the temporary path by name after closing the fd.
         os.replace(tmp, path)
         tmp = None
     finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
         if tmp is not None:
             try:
                 os.unlink(tmp)

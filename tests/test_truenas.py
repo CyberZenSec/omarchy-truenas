@@ -109,6 +109,76 @@ class CredentialAndStorageTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(os.stat(target).st_mode), 0o600)
             self.assertFalse(os.path.exists(legacy))
 
+    def test_load_config_refuses_permission_repair_failure(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = os.path.join(d, "config.json")
+            with open(target, "w", encoding="utf-8") as fh:
+                fh.write('{"url":"https://example","api_key":"k"}')
+            os.chmod(target, 0o644)
+            old = os.environ.get("TRUENAS_PLUGIN_CONFIG")
+            os.environ["TRUENAS_PLUGIN_CONFIG"] = target
+            try:
+                with mock.patch.object(
+                    truenas.os, "fchmod", side_effect=OSError("nope")
+                ):
+                    cfg, _ = truenas.load_config()
+            finally:
+                if old is None:
+                    os.environ.pop("TRUENAS_PLUGIN_CONFIG", None)
+                else:
+                    os.environ["TRUENAS_PLUGIN_CONFIG"] = old
+            self.assertIsNone(cfg)
+
+    def test_load_config_refuses_still_permissive_after_repair(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = os.path.join(d, "config.json")
+            with open(target, "w", encoding="utf-8") as fh:
+                fh.write('{"url":"https://example","api_key":"k"}')
+            os.chmod(target, 0o644)
+            old = os.environ.get("TRUENAS_PLUGIN_CONFIG")
+            os.environ["TRUENAS_PLUGIN_CONFIG"] = target
+            try:
+                with mock.patch.object(truenas.os, "fchmod", lambda fd, mode: None):
+                    cfg, _ = truenas.load_config()
+            finally:
+                if old is None:
+                    os.environ.pop("TRUENAS_PLUGIN_CONFIG", None)
+                else:
+                    os.environ["TRUENAS_PLUGIN_CONFIG"] = old
+            self.assertIsNone(cfg)
+
+    def test_load_config_refuses_shared_writable_directory(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = os.path.join(d, "config.json")
+            with open(target, "w", encoding="utf-8") as fh:
+                fh.write('{"url":"https://example","api_key":"k"}')
+            os.chmod(target, 0o600)
+            os.chmod(d, 0o777)
+            old = os.environ.get("TRUENAS_PLUGIN_CONFIG")
+            os.environ["TRUENAS_PLUGIN_CONFIG"] = target
+            try:
+                cfg, _ = truenas.load_config()
+            finally:
+                os.chmod(d, 0o700)
+                if old is None:
+                    os.environ.pop("TRUENAS_PLUGIN_CONFIG", None)
+                else:
+                    os.environ["TRUENAS_PLUGIN_CONFIG"] = old
+            self.assertIsNone(cfg)
+
+    def test_write_config_refuses_shared_writable_directory(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = os.path.join(d, "config.json")
+            os.chmod(d, 0o777)
+            try:
+                with self.assertRaises(PermissionError):
+                    truenas.write_config_atomic(
+                        target, {"url": "https://example", "api_key": "k"}
+                    )
+                self.assertFalse(os.path.exists(target))
+            finally:
+                os.chmod(d, 0o700)
+
     def test_legacy_symlink_target_is_never_modified(self):
         with tempfile.TemporaryDirectory() as d:
             target = os.path.join(d, "config.json")
