@@ -1,4 +1,4 @@
-# TrueNAS for Omarchy
+# TrueNAS Status for Omarchy
 
 An [Omarchy](https://omarchy.org/) shell bar plugin that shows your TrueNAS
 server at a glance: host health, storage pools, active alerts, apps, services,

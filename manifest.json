@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "cyberzensec.truenas",
-  "name": "TrueNAS",
+  "name": "TrueNAS Status",
   "version": "1.0.0",
   "author": "CyberZenSec",
   "license": "MIT",
@@ -9,7 +9,7 @@
   "kinds": ["bar-widget"],
   "entryPoints": { "barWidget": "BarWidget.qml" },
   "barWidget": {
-    "displayName": "TrueNAS",
+    "displayName": "TrueNAS Status",
     "description": "Shows TrueNAS health in the bar with a popup for pools, alerts, system load, apps, services and disks",
     "category": "System",
     "allowMultiple": false,
